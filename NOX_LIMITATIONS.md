@@ -194,9 +194,19 @@ Bu belge, **Nova HTTP Client** geliştirme sürecinde tespit edilen ve Nox çal�
 ---
 
 ## 22. İstemci Tarafında Özel CA / Sertifika Güvenliği ve Yerel HTTP/3 QUIC Sınırı
-- **Durum:** ✅ **TCP TLS (`ca_file`) ÇÖZÜLDÜ (Nox v2.1.195 / Nova v0.8.0)** / ⚠️ **HTTP/3 QUIC özel CA desteği bekliyor**
-- **Uygulama:** `nox.http.request(..., ca_file=...)` sistem deposu yerine belirtilen PEM CA dosyasına sıkı sertifika + hostname doğrulaması yapar (`verify=False` asla sunulmaz). Nova `Client.set_ca_file(path)` ile yerel `serve_tls` sunucusuna karşı doğrulamalı HTTPS GET/POST ve `connect_ip` SNI sabitlemesi `tests/integration/tls_custom_ca_connect_ip_test.nox` içinde doğrulanmıştır.
+- **Durum:** ✅ **TCP TLS (`ca_file`) ÇÖZÜLDÜ (Nox v2.1.195 / Nova v0.8.0)** / ⚠️ **HTTP/3 QUIC özel CA desteği ve `nox.http` IP SAN doğrulaması bekliyor**
+- **Uygulama:** `nox.http.request(..., ca_file=...)` sistem deposu yerine belirtilen PEM CA dosyasına sıkı sertifika + hostname doğrulaması yapar (`verify=False` asla sunulmaz). Nova `Client.set_ca_file(path)` ile yerel `serve_tls` sunucusuna karşı doğrulamalı HTTPS GET/POST ve `connect_ip` SNI sabitlemesi `tests/integration/tls_custom_ca_connect_ip_test.nox` içinde doğrulanmıştır (`nox.tls` v2.2.63 IP SAN desteklese de `http_client.zig` tarafında IP SAN/literal SNI hâlâ DNS SAN gerektirir).
 - **Kalan sınır:** `nox.http` HTTP/3 QUIC yolu (`ca_file.len == 0` koşulu) ve `stream()`/`stream_upload()` henüz `ca_file` parametresi almadığından özel CA ile HTTP/3 QUIC loopback el sıkışması ve akışlı özel-CA istekleri gelecek çalışma zamanı genişlemesine bırakılmıştır (`UnsupportedFeatureError` ile açıkça reddedilir).
+
+---
+
+## 23. Yerleşik `bytes` Tipi, `nox.zlib`, Cephe `__all__` ve JSON Derinlik Hataları (`Nox v2.2.63–v2.2.194`)
+- **Durum:** ✅ **ÇÖZÜLDÜ & ENTEGRE EDİLDİ (Nox v2.2.63 / v2.2.77 / v2.2.152 / v2.2.154 -> Nova v0.9.0)**
+- **Uygulama (`v2.2.63–v2.2.154`):**
+  - `v2.2.63`: Cephe modülü (`from other import name` re-exportları + modül sabitleri) `__all__` desteği ve `nox.zlib` (RFC 1950/1951 deflate, IEEE CRC-32, Adler-32 — v2.2.154 aarch64 `crc32x` hızlandırmasıyla) + `nox.test.assert_false` eklendi.
+  - `v2.2.77`: Değişmez yerleşik `bytes` tipi (`b"..."`, `str.encode()`, `bytes(list[int])`, `.hex()`, `.decode()`) eklendi; `str` eşitliği/sözlük karma anahtarları gömülü `\x00` baytlarını koruyacak şekilde uzunluk-bilgili hale getirildi.
+  - `v2.2.152`: `nox.json.parse` içinde iç içe derinlik `> 32` olduğunda jenerik sözdizimi hatası yerine açık `"nesting depth exceeds 32"` hatası verilmektedir.
+- **Nova Entegrasyonu (v0.9.0):** `Response.content() -> bytes`, `StreamResponse.read_chunk_raw()`, `chunks_bytes() -> Iterator[bytes]`, `UploadStream.write_raw()`, `Client.post_bytes()`/`put_bytes()`, taşınabilir `gzip`/`deflate`/`crc32_bytes`/`adler32_bytes` yardımcıları, `FallbackContentDecoder` `gzip`/`deflate` açma ve `nova.nox`/`codec.nox` cephe `__all__` hijyeni WASM + mobil + masaüstü uyumlu olarak eklendi.
 
 ---
 
@@ -225,3 +235,6 @@ Bu belge, **Nova HTTP Client** geliştirme sürecinde tespit edilen ve Nox çal�
 | Tembel iteratör (`Iterator[str]`) | `v2.2.x` | ✅ ÇÖZÜLDÜ | `StreamResponse.lines()` / `chunks()` (`yield`) |
 | Yinelenen yanıt başlıkları | `v2.1.195` | ✅ ÇÖZÜLDÜ | `\n` birleşimli çoklu `Set-Cookie` canlı/yerel doğrulandı |
 | Özel PEM CA (`ca_file`) | `v2.1.195` | ✅ ÇÖZÜLDÜ (TCP TLS) | `Client.set_ca_file()` (akışlı ve QUIC HTTP/3 hariç) |
+| Yerleşik `bytes` + Uzunluk-Bilgili `str` | `v2.2.77` | ✅ ÇÖZÜLDÜ | `Response.content()`, `post_bytes()`, `chunks_bytes()` |
+| Taşınabilir `nox.zlib` / `nox.gzip` Codec | `v2.2.63` / `v2.2.154` | ✅ ÇÖZÜLDÜ | `FallbackContentDecoder` (`gzip`/`deflate`), CRC-32/Adler-32 |
+| Cephe `__all__` + JSON Derinlik (`> 32`) | `v2.2.63` / `v2.2.152` | ✅ ÇÖZÜLDÜ | `nova.nox`/`codec.nox` `__all__` & açık `DecodeError` nedeni |

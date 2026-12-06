@@ -1,6 +1,6 @@
 {
   "name": "nova",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "source": "nox",
   "entry": "main.nox",
   "bin": { "name": "nova", "path": "main.nox" },

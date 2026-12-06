@@ -270,3 +270,21 @@ from nova import RetryPolicy
 - `NoxJsonDocument` internally uses `nox.json.pos_*` cursor APIs (`pos_find`, `pos_kind`, `pos_str`, `pos_int`, `pos_number`, `pos_bool`, `pos_len`, `pos_at`, `pos_dump`) for faster pure-Nox JSON parsing/traversal across Desktop, WASM, and mobile.
 - Error cause preservation via `raise ... from e` (`Exception.cause`) across `TransportAdapter`, `UploadStream`, `NoxDnsResolver`, `NoxJsonDocument`, `NoxJsonReader`, `BrotliDecoder`, and `YyJsonDocument`/`YyJsonReader`.
 - Compile-time `__all__` API hygiene enforced on internal modules (`ssrf`, `url`, `headers`, `cookies`, `psl`).
+
+---
+
+## v0.9.0 additions (Nox v2.2.194 Parity)
+
+### Immutable Builtin `bytes` API (`response.nox`, `stream.nox`, `client.nox`, `nova.nox`)
+- `Response.content() -> bytes` — zero-ambiguity immutable binary body view alongside legacy `Response.bytes() -> Buffer`.
+- `StreamResponse.read_chunk_raw(chunk_size=4096) -> bytes` and `StreamResponse.chunks_bytes(chunk_size=4096) -> Iterator[bytes]`.
+- `UploadStream.write_raw(data: bytes) -> None`.
+- `Client.post_bytes(url_or_path, data: bytes, content_type="application/octet-stream", ...)` / `nova.post_bytes(...)` and `Client.put_bytes(...)` / `nova.put_bytes(...)`.
+
+### Portable Compression, Checksums & Binary Helpers (`codec.nox`, `nova.nox`)
+- `bytes_to_wire_str(data: bytes) -> str`, `wire_str_to_bytes(data: str) -> bytes`.
+- `compress_gzip(data: bytes) -> bytes`, `decompress_gzip(data: bytes) -> bytes` (backed by `nox.gzip`).
+- `compress_deflate(data: bytes) -> bytes`, `decompress_deflate(data: bytes) -> bytes` (RFC 1950 zlib + RFC 1951 raw deflate fallback via `nox.zlib`).
+- `crc32_bytes(data: bytes, prev=0) -> int`, `adler32_bytes(data: bytes, prev=1) -> int`.
+- `FallbackContentDecoder` now natively supports `gzip` and `deflate` across Desktop, WASM, and mobile (`br` still raises explicit `UnsupportedFeatureError`).
+- `nova.nox` facade and `codec.nox` enforce compile-time `__all__` export lists (`v2.2.63`); `Response.json()` chains `JsonError` cause (`from e`) including clear `nesting depth exceeds 32` errors (`v2.2.152`).

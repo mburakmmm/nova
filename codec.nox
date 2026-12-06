@@ -7,13 +7,82 @@
 # - Desktop applications needing Brotli opt in via `brotli_codec.BrotliDecoder`.
 
 import nox.strings
+import nox.bytes
+import nox.zlib
+from nox.zlib import ZlibError
+import nox.gzip
+from nox.gzip import GzipError
 import response
 from response import Response
 import errors
-from errors import DecodeError, UnsupportedFeatureError
+from errors import DecodeError, EncodeError, UnsupportedFeatureError
+
+__all__: list[str] = [
+    "normalize_encoding",
+    "bytes_to_wire_str",
+    "wire_str_to_bytes",
+    "compress_gzip",
+    "decompress_gzip",
+    "compress_deflate",
+    "decompress_deflate",
+    "crc32_bytes",
+    "adler32_bytes",
+    "ContentDecoder",
+    "FallbackContentDecoder",
+    "decode_response_with",
+]
 
 def normalize_encoding(encoding: str) -> str:
     return nox.strings.lower(nox.strings.trim(encoding))
+
+def _bytes_to_ints(data: bytes) -> list[int]:
+    out: list[int] = []
+    i: int = 0
+    n: int = len(data)
+    while i < n:
+        out.append(data[i])
+        i = i + 1
+    return out
+
+def bytes_to_wire_str(data: bytes) -> str:
+    return nox.bytes.str_from_list(_bytes_to_ints(data))
+
+def wire_str_to_bytes(data: str) -> bytes:
+    return data.encode()
+
+def compress_gzip(data: bytes) -> bytes:
+    try:
+        return bytes(nox.gzip.compress_bytes(_bytes_to_ints(data)))
+    except GzipError as ge:
+        raise EncodeError("gzip compression failed: " + str(ge)) from ge
+
+def decompress_gzip(data: bytes) -> bytes:
+    try:
+        return bytes(nox.gzip.decompress_bytes(_bytes_to_ints(data)))
+    except GzipError as ge:
+        raise DecodeError("Invalid gzip payload: " + str(ge)) from ge
+
+def compress_deflate(data: bytes) -> bytes:
+    try:
+        return bytes(nox.zlib.compress(_bytes_to_ints(data)))
+    except ZlibError as ze:
+        raise EncodeError("deflate compression failed: " + str(ze)) from ze
+
+def decompress_deflate(data: bytes) -> bytes:
+    xs: list[int] = _bytes_to_ints(data)
+    try:
+        return bytes(nox.zlib.decompress(xs))
+    except ZlibError:
+        try:
+            return bytes(nox.zlib.inflate(xs))
+        except ZlibError as ze:
+            raise DecodeError("Invalid deflate payload: " + str(ze)) from ze
+
+def crc32_bytes(data: bytes, prev: int = 0) -> int:
+    return nox.zlib.crc32(_bytes_to_ints(data), prev)
+
+def adler32_bytes(data: bytes, prev: int = 1) -> int:
+    return nox.zlib.adler32(_bytes_to_ints(data), prev)
 
 # Abstract content decoder hook for Client or standalone response decoding.
 class ContentDecoder:
@@ -50,12 +119,16 @@ class FallbackContentDecoder(ContentDecoder):
 
     def supports(self: FallbackContentDecoder, encoding: str) -> bool:
         enc: str = normalize_encoding(encoding)
-        return len(enc) == 0 or enc == "identity"
+        return len(enc) == 0 or enc == "identity" or enc == "gzip" or enc == "deflate"
 
     def decode(self: FallbackContentDecoder, encoding: str, data: str) -> str:
         enc: str = normalize_encoding(encoding)
         if len(enc) == 0 or enc == "identity":
             return data
+        if enc == "gzip":
+            return bytes_to_wire_str(decompress_gzip(data.encode()))
+        if enc == "deflate":
+            return bytes_to_wire_str(decompress_deflate(data.encode()))
         if enc == "br":
             raise UnsupportedFeatureError("brotli", "Content-Encoding 'br' requires brotli_codec.BrotliDecoder (desktop only; unavailable in pure-Nox WASM/mobile fallback)")
         raise UnsupportedFeatureError(enc, "Unsupported Content-Encoding in pure-Nox fallback decoder: " + enc)

@@ -21,7 +21,7 @@ from request import Request
 import transport
 from transport import Transport, TransportAdapter, configure_http3, HTTP3_SCOPE
 import codec
-from codec import ContentDecoder, decode_response_with
+from codec import ContentDecoder, decode_response_with, bytes_to_wire_str
 import multipart
 from multipart import MultipartEncoder, MultipartFile, file_from_path
 import ssrf
@@ -86,7 +86,7 @@ class Client:
     ) -> None:
         self.base_url = base_url
         self.default_headers = Headers()
-        self.default_headers.set("User-Agent", "Nova/0.8.0")
+        self.default_headers.set("User-Agent", "Nova/0.9.0")
         self.default_headers.set("Accept", "*/*")
         self.basic_auth = None
         self.bearer_auth = None
@@ -441,6 +441,41 @@ class Client:
             for k in headers:
                 mp_headers[k] = headers[k]
         return self.request("POST", url, body, "", params, mp_headers, timeout_ms)
+
+    def _send_bytes(
+        self: Client,
+        method: str,
+        url_or_path: str,
+        data: bytes,
+        content_type: str = "application/octet-stream",
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout_ms: int = -1
+    ) -> Response:
+        req: Request = self._prepare_request(method, url_or_path, bytes_to_wire_str(data), content_type, params, headers, timeout_ms)
+        return self.send(req)
+
+    def post_bytes(
+        self: Client,
+        url_or_path: str,
+        data: bytes,
+        content_type: str = "application/octet-stream",
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout_ms: int = -1
+    ) -> Response:
+        return self._send_bytes("POST", url_or_path, data, content_type, params, headers, timeout_ms)
+
+    def put_bytes(
+        self: Client,
+        url_or_path: str,
+        data: bytes,
+        content_type: str = "application/octet-stream",
+        params: dict[str, str] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout_ms: int = -1
+    ) -> Response:
+        return self._send_bytes("PUT", url_or_path, data, content_type, params, headers, timeout_ms)
 
     def put(
         self: Client,

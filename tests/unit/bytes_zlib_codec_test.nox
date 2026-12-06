@@ -1,0 +1,179 @@
+# tests/unit/bytes_zlib_codec_test.nox — Pure-Nox unit tests for builtin `bytes` APIs, portable `nox.zlib`/`nox.gzip` FallbackContentDecoder, and `nox.json` depth limit causes (WASM/mobile safe).
+
+import nox.test
+import nox.zlib
+import nox.bytes
+import nova
+from nova import (
+    Client,
+    MockTransport,
+    Response,
+    Headers,
+    StreamResponse,
+    UploadStream,
+    FallbackContentDecoder,
+    NoxJsonReader,
+    JsonDocument,
+    DecodeError,
+    UnsupportedFeatureError,
+    bytes_to_wire_str,
+    wire_str_to_bytes,
+    compress_gzip,
+    decompress_gzip,
+    compress_deflate,
+    decompress_deflate,
+    crc32_bytes,
+    adler32_bytes,
+)
+import codec
+from codec import decode_response_with
+
+# 1. Response.content() preserves embedded NUL and high binary bytes
+bin_payload: bytes = b"\x00\x01nova\xff\xfe\x42"
+nox.test.assert_eq_int(len(bin_payload), 9, "binary bytes literal length is 9")
+nox.test.assert_eq_str(bin_payload.hex(), "00016e6f7661fffe42", "binary bytes literal hex matches")
+
+wire: str = bytes_to_wire_str(bin_payload)
+resp_bin: Response = Response(200, wire, Headers(), "https://api.example.com/bin", "GET", 1)
+got_bytes: bytes = resp_bin.content()
+nox.test.assert_true(got_bytes == bin_payload, "Response.content() preserves embedded NUL and non-UTF8 bytes")
+nox.test.assert_eq_str(got_bytes.hex(), bin_payload.hex(), "Response.content().hex() matches")
+nox.test.assert_true(wire_str_to_bytes(wire) == bin_payload, "wire_str_to_bytes preserves exact binary bytes")
+
+# 2. StreamResponse.read_chunk_raw() & chunks_bytes()
+mt: MockTransport = MockTransport()
+mt.add_response(200, wire, {})
+cli: Client = Client("https://stream.example.com")
+cli.set_transport(mt)
+
+sr1: StreamResponse = cli.stream("GET", "/raw-chunk")
+c1: bytes = sr1.read_chunk_raw(4)
+c2: bytes = sr1.read_chunk_raw(16)
+sr1.close()
+nox.test.assert_true(c1 == b"\x00\x01no", "read_chunk_raw returns first 4 binary bytes")
+nox.test.assert_true(c2 == b"va\xff\xfe\x42", "read_chunk_raw returns remaining binary bytes")
+
+mt.add_response(200, wire, {})
+sr2: StreamResponse = cli.stream("GET", "/chunks-bytes")
+chunk_list: list[bytes] = []
+for bch in sr2.chunks_bytes(4):
+    chunk_list.append(bch)
+sr2.close()
+nox.test.assert_eq_int(len(chunk_list), 3, "chunks_bytes(4) yields 3 binary chunks")
+nox.test.assert_true(chunk_list[0] == b"\x00\x01no", "chunks_bytes chunk 0")
+nox.test.assert_true(chunk_list[1] == b"va\xff\xfe", "chunks_bytes chunk 1")
+nox.test.assert_true(chunk_list[2] == b"\x42", "chunks_bytes chunk 2")
+
+# 3. UploadStream.write_raw(), Client.post_bytes(), Client.put_bytes()
+mt.add_response(201, "uploaded", {})
+with cli.stream_upload("POST", "/up-bytes", 9) as up:
+    up.write_raw(bin_payload)
+    r_up: Response = up.finish()
+nox.test.assert_eq_int(r_up.status_code, 201, "UploadStream.write_raw status 201")
+nox.test.assert_true(mt.last_upload().uploaded_buf.encode() == bin_payload, "UploadStream.write_raw recorded exact binary bytes")
+
+mt.add_response(200, "post-ok", {})
+mt.add_response(200, "put-ok", {})
+_r_post_b: Response = cli.post_bytes("/bin", bin_payload)
+nox.test.assert_eq_str(mt.last_request().headers.get("Content-Type"), "application/octet-stream", "post_bytes sets default octet-stream Content-Type")
+nox.test.assert_true(mt.last_request().body.encode() == bin_payload, "post_bytes sends exact binary payload")
+
+_r_put_b: Response = cli.put_bytes("/bin", bin_payload, "application/x-nova-blob")
+nox.test.assert_eq_str(mt.last_request().headers.get("Content-Type"), "application/x-nova-blob", "put_bytes preserves custom Content-Type")
+nox.test.assert_true(mt.last_request().body.encode() == bin_payload, "put_bytes sends exact binary payload")
+
+# 4. Portable gzip, deflate, crc32, adler32 helpers
+gz: bytes = compress_gzip(bin_payload)
+nox.test.assert_true(len(gz) > 0, "compress_gzip produces non-empty output")
+nox.test.assert_true(decompress_gzip(gz) == bin_payload, "decompress_gzip roundtrips binary bytes")
+
+df: bytes = compress_deflate(bin_payload)
+nox.test.assert_true(len(df) > 0, "compress_deflate produces non-empty output")
+nox.test.assert_true(decompress_deflate(df) == bin_payload, "decompress_deflate roundtrips RFC 1950 zlib deflate")
+
+raw_ints: list[int] = [0, 1, 110, 111, 118, 97, 255, 254, 66]
+raw_deflated: bytes = bytes(nox.zlib.deflate(raw_ints))
+nox.test.assert_true(decompress_deflate(raw_deflated) == bin_payload, "decompress_deflate falls back cleanly to RFC 1951 raw deflate")
+
+nox.test.assert_eq_int(crc32_bytes(b"123456789"), 3421780262, "crc32_bytes standard check vector")
+nox.test.assert_eq_int(adler32_bytes(b"123456789"), 152961502, "adler32_bytes standard check vector")
+
+# 5. FallbackContentDecoder decodes gzip/deflate when transport left compressed, rejects corrupt & br
+fb: FallbackContentDecoder = FallbackContentDecoder()
+nox.test.assert_true(fb.supports("gzip"), "FallbackContentDecoder supports gzip")
+nox.test.assert_true(fb.supports("deflate"), "FallbackContentDecoder supports deflate")
+nox.test.assert_false(fb.supports("br"), "FallbackContentDecoder does not claim brotli support")
+
+h_gz: Headers = Headers()
+h_gz.set("Content-Encoding", "gzip")
+r_gz: Response = Response(200, bytes_to_wire_str(gz), h_gz, "https://example.com/gz", "GET", 1)
+dec_gz: Response = decode_response_with(r_gz, fb, False)
+nox.test.assert_true(dec_gz.content() == bin_payload, "FallbackContentDecoder decodes gzip response body")
+
+h_df: Headers = Headers()
+h_df.set("Content-Encoding", "deflate")
+r_df: Response = Response(200, bytes_to_wire_str(df), h_df, "https://example.com/df", "GET", 1)
+dec_df: Response = decode_response_with(r_df, fb, False)
+nox.test.assert_true(dec_df.content() == bin_payload, "FallbackContentDecoder decodes RFC 1950 deflate body")
+
+r_raw_df: Response = Response(200, bytes_to_wire_str(raw_deflated), h_df, "https://example.com/raw-df", "GET", 1)
+dec_raw_df: Response = decode_response_with(r_raw_df, fb, False)
+nox.test.assert_true(dec_raw_df.content() == bin_payload, "FallbackContentDecoder decodes RFC 1951 raw deflate body")
+
+bad_gz_caught: bool = False
+try:
+    _bad_g: bytes = decompress_gzip(b"\x1f\x8bbad")
+except DecodeError as de:
+    bad_gz_caught = True
+    nox.test.assert_true(len(de.cause) > 0, "corrupt gzip DecodeError preserves GzipError cause")
+nox.test.assert_true(bad_gz_caught, "corrupt gzip raises DecodeError")
+
+bad_df_caught: bool = False
+try:
+    _bad_d: bytes = decompress_deflate(b"\x78\x9cbad")
+except DecodeError as de2:
+    bad_df_caught = True
+    nox.test.assert_true(len(de2.cause) > 0, "corrupt deflate DecodeError preserves ZlibError cause")
+nox.test.assert_true(bad_df_caught, "corrupt deflate raises DecodeError")
+
+br_rejected: bool = False
+try:
+    _bad_br: str = fb.decode("br", "br-payload")
+except UnsupportedFeatureError as ue:
+    br_rejected = True
+    nox.test.assert_eq_str(ue.feature, "brotli", "FallbackContentDecoder still rejects br explicitly")
+nox.test.assert_true(br_rejected, "br rejected explicitly by FallbackContentDecoder")
+
+# 6. nox.json nesting depth limit > 32 yields clear DecodeError message & cause (v2.2.152)
+deep_json: str = ""
+i_d: int = 0
+while i_d < 40:
+    deep_json = deep_json + "["
+    i_d = i_d + 1
+deep_json = deep_json + "1"
+i_d = 0
+while i_d < 40:
+    deep_json = deep_json + "]"
+    i_d = i_d + 1
+
+r_deep: Response = Response(200, deep_json, Headers(), "https://api.example.com/deep", "GET", 1)
+resp_depth_caught: bool = False
+try:
+    _ = r_deep.json()
+except DecodeError as je1:
+    resp_depth_caught = True
+    nox.test.assert_true("nesting depth exceeds 32" in je1.message, "Response.json preserves depth limit message")
+    nox.test.assert_true("nesting depth exceeds 32" in je1.cause, "Response.json preserves depth limit cause")
+nox.test.assert_true(resp_depth_caught, "Response.json catches JSON nesting depth > 32")
+
+reader: NoxJsonReader = NoxJsonReader()
+reader_depth_caught: bool = False
+try:
+    _jd: JsonDocument = reader.parse(deep_json)
+except DecodeError as je2:
+    reader_depth_caught = True
+    nox.test.assert_true("nesting depth exceeds 32" in je2.message, "NoxJsonReader preserves depth limit message")
+    nox.test.assert_true("nesting depth exceeds 32" in je2.cause, "NoxJsonReader preserves depth limit cause")
+nox.test.assert_true(reader_depth_caught, "NoxJsonReader catches JSON nesting depth > 32")
+
+print("bytes_zlib_codec_test passed")

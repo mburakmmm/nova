@@ -8,7 +8,7 @@ from headers import Headers, response_headers_from_dict
 import cookies
 from cookies import CookieJar
 import codec
-from codec import ContentDecoder, decode_response_with
+from codec import ContentDecoder, decode_response_with, bytes_to_wire_str
 import response
 from response import Response
 import errors
@@ -98,6 +98,9 @@ class StreamResponse:
         self.cursor = end_pos
         return chunk
 
+    def read_chunk_raw(self: StreamResponse, chunk_size: int = 4096) -> bytes:
+        return self.read_chunk(chunk_size).encode()
+
     def read_chunk_bytes(self: StreamResponse, chunk_size: int = 4096) -> Buffer:
         chunk_str: str = self.read_chunk(chunk_size)
         return nox.bytes.from_str(chunk_str)
@@ -148,6 +151,14 @@ class StreamResponse:
             if len(c) == 0:
                 break
             yield c
+
+    # Lazily yields response chunks as immutable binary `bytes` on demand.
+    def chunks_bytes(self: StreamResponse, chunk_size: int = 4096) -> Iterator[bytes]:
+        while True:
+            ch: str = self.read_chunk(chunk_size)
+            if len(ch) == 0:
+                return
+            yield ch.encode()
 
     # Lazy, bounded-memory line consumption (SSE, log streams, NDJSON, huge text bodies).
     def for_each_line(self: StreamResponse, handler: LineHandler) -> int:
@@ -302,6 +313,9 @@ class UploadStream:
         else:
             self.uploaded_buf = self.uploaded_buf + chunk
         self.bytes_sent = self.bytes_sent + chunk_bytes
+
+    def write_raw(self: UploadStream, data: bytes) -> None:
+        self.write(bytes_to_wire_str(data))
 
     def write_bytes(self: UploadStream, buf: Buffer) -> None:
         self.write(nox.bytes.to_str(buf))

@@ -5,6 +5,23 @@ All notable changes to **Nova** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-06
+
+### Added & Upgraded — Nox v2.2.194 Parity (Builtin `bytes`, Portable `nox.zlib` & Facade `__all__`)
+- **Builtin `bytes` Binary APIs (`response.nox`, `stream.nox`, `client.nox`, `nova.nox`)**:
+  - Added immutable `Response.content() -> bytes` (preserving embedded `\x00` and non-UTF-8 bytes alongside `Response.bytes() -> Buffer`).
+  - Added `StreamResponse.read_chunk_raw() -> bytes`, lazy binary generator `StreamResponse.chunks_bytes() -> Iterator[bytes]`, and `UploadStream.write_raw(data: bytes)`.
+  - Added `Client.post_bytes()`, `Client.put_bytes()`, and top-level `nova.post_bytes()`, `nova.put_bytes()`.
+- **Portable Compression, Checksums & Codec Upgrade (`codec.nox`, `nova.nox`)**:
+  - Upgraded `FallbackContentDecoder` (`WASM`, `mobile`, and `Desktop`) to natively decode `gzip` and both RFC 1950 / RFC 1951 `deflate` via `nox.gzip` and `nox.zlib` (`BrotliDecoder` remains opt-in desktop for `br`).
+  - Exported `bytes_to_wire_str`, `wire_str_to_bytes`, `compress_gzip`, `decompress_gzip`, `compress_deflate`, `decompress_deflate`, `crc32_bytes`, and `adler32_bytes`.
+- **Facade `__all__` & Error Cause Hardening (`nova.nox`, `codec.nox`, `response.nox`)**:
+  - Enforced compile-time `__all__` export lists (`v2.2.63`) on `nova.nox` facade and `codec.nox`.
+  - Chained underlying `JsonError` cause (`from e`) in `Response.json()`, surfacing `v2.2.152` explicit `"nesting depth exceeds 32"` failures in `DecodeError.cause`.
+- **Tests, Supply Chain & CI**:
+  - Added `bytes_zlib_codec_test.nox` (using `nox.test.assert_false` and verified on `wasm32-wasi`) and deterministic local server test `binary_bytes_transfer_test.nox` (`48 passed, 0 failed`).
+  - Updated `.github/workflows/ci.yml` to `NOX_VERSION: v2.2.194`, added `bytes_zlib_codec_test.nox` WASM check and `NO_PROXY: 127.0.0.1,localhost` for loopback test safety, bumped `User-Agent` to `Nova/0.9.0` and `nox.json` to `0.9.0`, and regenerated `sbom.cdx.json`.
+
 ## [0.8.0] - 2026-11-19
 
 ### Added & Hardened — Nox v2.2.38 Parity (Pure-Nox WASM/Mobile Compatible)

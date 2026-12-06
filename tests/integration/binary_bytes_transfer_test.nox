@@ -1,0 +1,48 @@
+# tests/integration/binary_bytes_transfer_test.nox — Deterministic local server integration test for binary `bytes` payloads and gzip transport roundtrip.
+
+import nox.http
+from nox.http import HttpRequest, HttpResponse
+import nox.test
+import nox.time
+import nova
+from nova import Client, Response, compress_gzip, decompress_gzip, crc32_bytes
+
+def bytes_handler(req: HttpRequest) -> HttpResponse:
+    if req.target == "/echo-bytes":
+        ct: str = "application/octet-stream"
+        for k in req.headers:
+            if k == "Content-Type" or k == "content-type":
+                ct = req.headers[k]
+        return HttpResponse(200, req.body, {"Content-Type": ct})
+    return HttpResponse(404, "not found", {})
+
+nox.http.configure(bind_address="127.0.0.1")
+
+async def run_bytes_server() -> int:
+    nox.http.serve(18975, bytes_handler)
+    return 1
+
+srv_task: Task[int] = spawn run_bytes_server()
+nox.time.sleep_ms(120)
+
+cli: Client = Client("http://127.0.0.1:18975")
+
+# 1. Raw binary payload containing embedded NUL and non-UTF-8 bytes via post_bytes
+raw_payload: bytes = b"\x00\x01nova-v090\xff\xfe\x7f\x00end"
+r_raw: Response = cli.post_bytes("/echo-bytes", raw_payload)
+nox.test.assert_eq_int(r_raw.status_code, 200, "post_bytes returns 200")
+nox.test.assert_true(r_raw.content() == raw_payload, "server echoed exact binary bytes via Response.content()")
+nox.test.assert_eq_int(crc32_bytes(r_raw.content()), crc32_bytes(raw_payload), "CRC-32 checksum matches across HTTP roundtrip")
+
+# 2. Gzip-compressed binary payload via put_bytes + decompress_gzip
+gz_payload: bytes = compress_gzip(raw_payload)
+r_gz: Response = cli.put_bytes("/echo-bytes", gz_payload, "application/gzip")
+nox.test.assert_eq_int(r_gz.status_code, 200, "put_bytes returns 200")
+nox.test.assert_true(r_gz.content() == gz_payload, "put_bytes compressed payload echoed cleanly")
+nox.test.assert_true(decompress_gzip(r_gz.content()) == raw_payload, "decompress_gzip recovers original binary payload")
+
+nox.http.shutdown()
+nox.http.clear_bind_address()
+_srv_done: int = await srv_task
+nox.test.assert_eq_int(_srv_done, 1, "local binary bytes server stopped cleanly")
+print("binary_bytes_transfer_test passed")

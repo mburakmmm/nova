@@ -17,7 +17,7 @@ from ssrf import SSRFPolicy, HostResolver, NoxDnsResolver, StaticResolver, IPAdd
 import stream
 from stream import StreamResponse, UploadStream, LineHandler, ChunkHandler
 import codec
-from codec import ContentDecoder, FallbackContentDecoder
+from codec import ContentDecoder, FallbackContentDecoder, bytes_to_wire_str, wire_str_to_bytes, compress_gzip, decompress_gzip, compress_deflate, decompress_deflate, crc32_bytes, adler32_bytes
 import json_adapter
 from json_adapter import JsonDocument, NoxJsonDocument, JsonReader, NoxJsonReader
 import response
@@ -34,6 +34,91 @@ import client
 from client import Client, create_safe_client
 import transfer
 from transfer import download_file, upload_file as transfer_upload_file, download, upload
+
+__all__: list[str] = [
+    "NovaError",
+    "TransportError",
+    "ConnectionError",
+    "TimeoutError",
+    "HttpStatusError",
+    "InvalidUrlError",
+    "SSRFSecurityError",
+    "InvalidHeaderError",
+    "DecodeError",
+    "EncodeError",
+    "RetryExhaustedError",
+    "UnsupportedFeatureError",
+    "Headers",
+    "headers_from_dict",
+    "response_headers_from_dict",
+    "resolve_url",
+    "sanitize_url",
+    "BasicAuth",
+    "BearerAuth",
+    "CookieJar",
+    "Cookie",
+    "RetryPolicy",
+    "parse_retry_after_ms",
+    "SSRFPolicy",
+    "HostResolver",
+    "NoxDnsResolver",
+    "StaticResolver",
+    "IPAddress",
+    "parse_ip",
+    "classify_ip",
+    "StreamResponse",
+    "UploadStream",
+    "LineHandler",
+    "ChunkHandler",
+    "ContentDecoder",
+    "FallbackContentDecoder",
+    "bytes_to_wire_str",
+    "wire_str_to_bytes",
+    "compress_gzip",
+    "decompress_gzip",
+    "compress_deflate",
+    "decompress_deflate",
+    "crc32_bytes",
+    "adler32_bytes",
+    "JsonDocument",
+    "NoxJsonDocument",
+    "JsonReader",
+    "NoxJsonReader",
+    "Response",
+    "Request",
+    "Transport",
+    "TransportAdapter",
+    "MockTransport",
+    "MultipartEncoder",
+    "MultipartFile",
+    "file_from_path",
+    "Client",
+    "create_safe_client",
+    "download_file",
+    "download",
+    "upload",
+    "request",
+    "get",
+    "post",
+    "post_bytes",
+    "post_json",
+    "post_form",
+    "post_multipart",
+    "put",
+    "put_bytes",
+    "patch",
+    "delete",
+    "head",
+    "options",
+    "stream",
+    "stream_upload",
+    "set_http3",
+    "set_connection_pool",
+    "idle_connections",
+    "download_to_file",
+    "upload_file",
+    "safe_client",
+]
 
 def request(
     method: str,
@@ -66,6 +151,17 @@ def post(
 ) -> Response:
     c: Client = Client()
     return c.post(url_target, body, json, params, headers_dict, timeout_ms)
+
+def post_bytes(
+    url_target: str,
+    data: bytes,
+    content_type: str = "application/octet-stream",
+    params: dict[str, str] | None = None,
+    headers_dict: dict[str, str] | None = None,
+    timeout_ms: int = -1
+) -> Response:
+    c: Client = Client()
+    return c.post_bytes(url_target, data, content_type, params, headers_dict, timeout_ms)
 
 def post_json(
     url_target: str,
@@ -107,6 +203,17 @@ def put(
 ) -> Response:
     c: Client = Client()
     return c.put(url_target, body, json, params, headers_dict, timeout_ms)
+
+def put_bytes(
+    url_target: str,
+    data: bytes,
+    content_type: str = "application/octet-stream",
+    params: dict[str, str] | None = None,
+    headers_dict: dict[str, str] | None = None,
+    timeout_ms: int = -1
+) -> Response:
+    c: Client = Client()
+    return c.put_bytes(url_target, data, content_type, params, headers_dict, timeout_ms)
 
 def patch(
     url_target: str,

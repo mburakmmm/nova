@@ -62,10 +62,13 @@ class Response:
         try:
             return nox.json.parse(self.body)
         except JsonError as e:
-            raise DecodeError("Invalid JSON in response from " + sanitize_url(self.url) + ": " + str(e))
+            raise DecodeError("Invalid JSON in response from " + sanitize_url(self.url) + ": " + str(e)) from e
 
     def text(self: Response) -> str:
         return self.body
+
+    def content(self: Response) -> bytes:
+        return self.body.encode()
 
     def bytes(self: Response) -> Buffer:
         return nox.bytes.from_str(self.body)

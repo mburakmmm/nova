@@ -205,8 +205,14 @@ Source: external audit of v0.7.0.
 - [x] **7.4 Zero-Alloc JSON Cursors, `Exception.cause` & `__all__` Hygiene (`json_adapter.nox`, `errors.nox`, `ssrf.nox`, `url.nox`, `headers.nox`, `cookies.nox`, `psl.nox`)**: Upgraded `NoxJsonDocument` to `nox.json.pos_*` cursor traversal, fixed `NovaError` `super().__init__()` + `raise ... from e` error cause preservation, and enforced `__all__` on internal helper modules.
 - [x] **7.5 Integration Matrix, CI & Supply Chain**: Added `multi_set_cookie_test.nox`, `private_pool_test.nox`, `tls_custom_ca_connect_ip_test.nox`, `ssrf_pinning_downgrade_test.nox`, and `stream_generators_and_causes_test.nox` (`46` total tests), bumped CI to `v2.2.38`, and regenerated CycloneDX 1.5 `sbom.cdx.json`.
 
-### ⏳ Phase 8 — Production Soak Hardening & 1.0 Candidate (NEXT)
-- **v0.9.0 — Production Hardening**: Safer default timeout evaluation (`timeout_ms > 0`), custom-CA QUIC HTTP/3 verification once supported by `nox.http`, fault-injection & soak testing.
+### ✅ Phase 8 — Nox v2.2.194 Parity: Builtin `bytes`, Portable Zlib Codec & Facade Hygiene (v0.9.0 — COMPLETED)
+- [x] **8.1 Portable `gzip`/`deflate` & Checksums (`codec.nox`)**: Upgraded `FallbackContentDecoder` across Desktop, WASM, and mobile using `nox.gzip` and `nox.zlib` (`compress_gzip`, `decompress_gzip`, `compress_deflate`, `decompress_deflate` RFC 1950 + RFC 1951 fallback, `crc32_bytes`, `adler32_bytes`).
+- [x] **8.2 Builtin `bytes` API (`response.nox`, `stream.nox`, `client.nox`, `nova.nox`)**: Added `Response.content() -> bytes`, `StreamResponse.read_chunk_raw()`, `StreamResponse.chunks_bytes() -> Iterator[bytes]`, `UploadStream.write_raw()`, and `Client.post_bytes()` / `put_bytes()` (`nova.post_bytes` / `put_bytes`) while keeping legacy `Buffer` APIs untouched.
+- [x] **8.3 Facade `__all__` & Error Cause Hardening (`nova.nox`, `codec.nox`, `response.nox`)**: Added compile-time `__all__` export enforcement (`v2.2.63`) on `nova.nox` and `codec.nox`, and chained `JsonError` cause (`from e`, including `v2.2.152` `nesting depth exceeds 32`) on `Response.json()`.
+- [x] **8.4 Tests, CI & SBOM**: Added `bytes_zlib_codec_test.nox` (WASM-verified) and `binary_bytes_transfer_test.nox` (`48` total tests), bumped CI to `v2.2.194`, configured loopback `NO_PROXY`, and regenerated CycloneDX 1.5 `sbom.cdx.json`.
+
+### ⏳ Phase 9 — Production Soak Hardening & 1.0 Candidate (NEXT)
+- **v0.9.1 / Pre-1.0 Hardening**: Safer default timeout evaluation (`timeout_ms > 0`), custom-CA QUIC HTTP/3 verification once supported by `nox.http`, fault-injection & soak testing.
 - **v1.0.0 — API Freeze**: SemVer guarantees, pool benchmark, security audit sign-off.
 
 ---

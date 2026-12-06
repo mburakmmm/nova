@@ -23,7 +23,7 @@ jobs:
       - name: Install Nox (Unix)
         if: runner.os != 'Windows'
         env:
-          NOX_VERSION: v2.2.38
+          NOX_VERSION: v2.2.194
         run: |
           curl -fsSL https://noxlang.com/install.sh | bash
           echo "$HOME/.nox-lang/bin" >> $GITHUB_PATH
@@ -32,7 +32,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         env:
-          NOX_VERSION: v2.2.38
+          NOX_VERSION: v2.2.194
         run: |
           $ErrorActionPreference = "Stop"
           irm "https://raw.githubusercontent.com/mburakmmm/nox-lang/$env:NOX_VERSION/install.ps1" | iex
@@ -74,6 +74,7 @@ jobs:
           noxc check --target wasm32-wasi nova.nox
           noxc check --target wasm32-freestanding nova.nox
           noxc check --target wasm32-wasi tests/unit/codec_fallback_test.nox
+          noxc check --target wasm32-wasi tests/unit/bytes_zlib_codec_test.nox
           noxc build --target wasm32-wasi nova.nox -o /tmp/nova_ci.wasm
           rm -f /tmp/nova_ci.wasm
 
@@ -89,6 +90,8 @@ jobs:
           Remove-Item sbom.generated.cdx.json
 
       - name: Run Nova Test Suite
+        env:
+          NO_PROXY: 127.0.0.1,localhost
         run: |
           noxc test
 
