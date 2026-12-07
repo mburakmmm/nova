@@ -57,7 +57,7 @@ Add Nova to your `nox.json`:
   "version": "0.1.0",
   "entry": "main.nox",
   "requires": [
-    { "alias": "nova", "repo": "github.com/mburakmmm/nova", "ref": "v0.9.0" }
+    { "alias": "nova", "repo": "github.com/mburakmmm/nova", "ref": "v0.9.1" }
   ]
 }
 ```

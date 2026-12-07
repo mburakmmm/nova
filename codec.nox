@@ -126,9 +126,19 @@ class FallbackContentDecoder(ContentDecoder):
         if len(enc) == 0 or enc == "identity":
             return data
         if enc == "gzip":
-            return bytes_to_wire_str(decompress_gzip(data.encode()))
+            try:
+                return nox.bytes.str_from_list(nox.gzip.decompress_bytes(nox.bytes.list_from_str(data)))
+            except GzipError as ge:
+                raise DecodeError("Invalid gzip payload: " + str(ge)) from ge
         if enc == "deflate":
-            return bytes_to_wire_str(decompress_deflate(data.encode()))
+            xs: list[int] = nox.bytes.list_from_str(data)
+            try:
+                return nox.bytes.str_from_list(nox.zlib.decompress(xs))
+            except ZlibError:
+                try:
+                    return nox.bytes.str_from_list(nox.zlib.inflate(xs))
+                except ZlibError as ze:
+                    raise DecodeError("Invalid deflate payload: " + str(ze)) from ze
         if enc == "br":
             raise UnsupportedFeatureError("brotli", "Content-Encoding 'br' requires brotli_codec.BrotliDecoder (desktop only; unavailable in pure-Nox WASM/mobile fallback)")
         raise UnsupportedFeatureError(enc, "Unsupported Content-Encoding in pure-Nox fallback decoder: " + enc)

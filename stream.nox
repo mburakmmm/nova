@@ -108,32 +108,56 @@ class StreamResponse:
     # TRULY LAZY: returns the next line (without \n / \r\n) or None at EOF. Memory is bounded by
     # one chunk plus the current line; a line longer than max_line_bytes raises DecodeError.
     def read_line(self: StreamResponse) -> str | None:
+        nl: int = nox.strings.index_of(self.line_buf, "\n")
+        if nl >= 0:
+            line: str = self.line_buf[0:nl]
+            self.line_buf = self.line_buf[nl + 1:]
+            if len(line) > 0 and line[len(line) - 1:] == "\r":
+                line = line[0:len(line) - 1]
+            line_bytes: int = nox.strings.byte_len(line)
+            if line_bytes > self.max_line_bytes:
+                raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + "): " + str(line_bytes) + " bytes")
+            return line
+
+        pending: list[str] = []
+        pending_bytes: int = nox.strings.byte_len(self.line_buf)
+        if pending_bytes > self.max_line_bytes:
+            self.line_buf = ""
+            raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + ")")
+        if pending_bytes > 0:
+            pending.append(self.line_buf)
+        self.line_buf = ""
+
         while True:
-            nl: int = nox.strings.index_of(self.line_buf, "\n")
-            if nl >= 0:
-                line: str = self.line_buf[0:nl]
-                self.line_buf = self.line_buf[nl + 1:]
-                if len(line) > 0 and line[len(line) - 1:] == "\r":
-                    line = line[0:len(line) - 1]
-                line_bytes: int = nox.strings.byte_len(line)
-                if line_bytes > self.max_line_bytes:
-                    raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + "): " + str(line_bytes) + " bytes")
-                return line
-            if nox.strings.byte_len(self.line_buf) > self.max_line_bytes:
-                raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + ")")
             part: str = self.read_chunk(4096)
             if len(part) == 0:
-                if len(self.line_buf) > 0:
-                    rest: str = self.line_buf
-                    self.line_buf = ""
-                    if rest[len(rest) - 1:] == "\r":
-                        rest = rest[0:len(rest) - 1]
-                    rest_bytes: int = nox.strings.byte_len(rest)
-                    if rest_bytes > self.max_line_bytes:
-                        raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + "): " + str(rest_bytes) + " bytes")
-                    return rest
-                return None
-            self.line_buf = self.line_buf + part
+                if pending_bytes == 0:
+                    return None
+                rest: str = nox.strings.join(pending, "")
+                if len(rest) > 0 and rest[len(rest) - 1:] == "\r":
+                    rest = rest[0:len(rest) - 1]
+                rest_bytes: int = nox.strings.byte_len(rest)
+                if rest_bytes > self.max_line_bytes:
+                    raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + "): " + str(rest_bytes) + " bytes")
+                return rest
+
+            nl_p: int = nox.strings.index_of(part, "\n")
+            if nl_p >= 0:
+                if nl_p > 0:
+                    pending.append(part[0:nl_p])
+                self.line_buf = part[nl_p + 1:]
+                full_line: str = nox.strings.join(pending, "")
+                if len(full_line) > 0 and full_line[len(full_line) - 1:] == "\r":
+                    full_line = full_line[0:len(full_line) - 1]
+                full_bytes: int = nox.strings.byte_len(full_line)
+                if full_bytes > self.max_line_bytes:
+                    raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + "): " + str(full_bytes) + " bytes")
+                return full_line
+
+            pending.append(part)
+            pending_bytes = pending_bytes + nox.strings.byte_len(part)
+            if pending_bytes > self.max_line_bytes:
+                raise DecodeError("Line exceeds max_line_bytes (" + str(self.max_line_bytes) + ")")
         return None
 
     # Lazily yields each line (without \n / \r\n) on demand with bounded chunk memory.
@@ -214,14 +238,14 @@ class StreamResponse:
             return ""
         ns: HttpStream | None = self.native_stream
         if ns is not None:
-            res: str = ""
+            parts: list[str] = []
             while True:
                 part: str = self.read_chunk(65536)
                 if len(part) == 0:
                     break
-                res = res + part
+                parts.append(part)
             self.is_closed = True
-            return res
+            return nox.strings.join(parts, "")
 
         remaining: str = self.raw_body[self.cursor:]
         self.cursor = len(self.raw_body)

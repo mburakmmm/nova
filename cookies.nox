@@ -29,10 +29,19 @@ def _validate_cookie_token(token: str) -> None:
             raise InvalidHeaderError("Semicolon forbidden in cookie name/value")
         i = i + 1
 
+def _domain_key(domain: str) -> str:
+    if len(domain) == 0:
+        return ""
+    d: str = nox.strings.lower(domain)
+    if nox.strings.starts_with(d, "."):
+        return d[1:]
+    return d
+
 class Cookie:
     name: str
     value: str
     domain: str
+    domain_norm: str
     path: str
     secure: bool
     http_only: bool
@@ -57,6 +66,7 @@ class Cookie:
         self.name = name
         self.value = value
         self.domain = domain
+        self.domain_norm = _domain_key(domain)
         self.path = path
         self.secure = secure
         self.http_only = http_only
@@ -69,29 +79,25 @@ class Cookie:
             return False
         return self.expires <= now_s
 
-    def matches_domain(self: Cookie, target_host: str) -> bool:
-        if len(self.domain) == 0:
+    def matches_domain_lower(self: Cookie, thost: str) -> bool:
+        dnorm: str = self.domain_norm
+        if len(dnorm) == 0:
             return True
-        c_dom: str = nox.strings.lower(self.domain)
-        if nox.strings.starts_with(c_dom, "."):
-            c_dom = c_dom[1:]
-
-        thost: str = nox.strings.lower(target_host)
-
-        # RFC 6265 §5.3 Step 6:
-        # If the cookie was set without an explicit Domain attribute, it is host-only.
-        # Host-only cookies MUST NOT match subdomains! (Only exact match)
+        if thost == dnorm:
+            return True
         if self.host_only:
-            return thost == c_dom
+            return False
+        # Strict dot-prefixed subdomain match (RFC 6265 §5.1.3) without string concat
+        th_len: int = len(thost)
+        d_len: int = len(dnorm)
+        if th_len > d_len and nox.strings.ends_with(thost, dnorm):
+            return thost[th_len - d_len - 1] == "."
+        return False
 
-        # Exact match
-        if thost == c_dom:
+    def matches_domain(self: Cookie, target_host: str) -> bool:
+        if len(self.domain_norm) == 0:
             return True
-
-        # Strict dot-prefixed subdomain match (RFC 6265 §5.1.3)
-        # Prevents "notexample.com" matching "example.com"
-        dot_dom: str = "." + c_dom
-        return nox.strings.ends_with(thost, dot_dom)
+        return self.matches_domain_lower(nox.strings.lower(target_host))
 
     def matches_path(self: Cookie, request_path: str) -> bool:
         if len(self.path) == 0 or self.path == "/":
@@ -116,13 +122,30 @@ class Cookie:
 
 class CookieJar:
     cookies: list[Cookie]
+    by_domain: dict[str, list[Cookie]]
     extra_suffixes: list[str]
     now_override_s: int   # deterministic clock for tests; -1 = real clock
 
     def __init__(self: CookieJar) -> None:
         self.cookies = []
+        self.by_domain = {}
         self.extra_suffixes = []
         self.now_override_s = -1
+
+    def _rebuild_domain_index(self: CookieJar) -> None:
+        idx: dict[str, list[Cookie]] = {}
+        i: int = 0
+        while i < len(self.cookies):
+            c: Cookie = self.cookies[i]
+            bk: str = c.domain_norm
+            if bk in idx:
+                b: list[Cookie] = idx[bk]
+                b.append(c)
+                idx[bk] = b
+            else:
+                idx[bk] = [c]
+            i = i + 1
+        self.by_domain = idx
 
     def now_s(self: CookieJar) -> int:
         if self.now_override_s >= 0:
@@ -151,17 +174,33 @@ class CookieJar:
                 keep.append(c)
             i = i + 1
         self.cookies = keep
+        self._rebuild_domain_index()
         return removed
 
     def set_cookie(self: CookieJar, c: Cookie) -> None:
         # Unique identity: (name, domain, path)
-        i: int = 0
-        while i < len(self.cookies):
-            existing: Cookie = self.cookies[i]
-            if existing.name == c.name and existing.domain == c.domain and existing.path == c.path:
-                self.cookies[i] = c
-                return
-            i = i + 1
+        bkey: str = c.domain_norm
+        if bkey in self.by_domain:
+            bucket: list[Cookie] = self.by_domain[bkey]
+            bi: int = 0
+            while bi < len(bucket):
+                existing: Cookie = bucket[bi]
+                if existing.name == c.name and existing.domain == c.domain and existing.path == c.path:
+                    bucket[bi] = c
+                    self.by_domain[bkey] = bucket
+                    i: int = 0
+                    while i < len(self.cookies):
+                        cur: Cookie = self.cookies[i]
+                        if cur.name == c.name and cur.domain == c.domain and cur.path == c.path:
+                            self.cookies[i] = c
+                            return
+                        i = i + 1
+                    return
+                bi = bi + 1
+            bucket.append(c)
+            self.by_domain[bkey] = bucket
+        else:
+            self.by_domain[bkey] = [c]
         clist: list[Cookie] = self.cookies
         clist.append(c)
         self.cookies = clist
@@ -209,12 +248,14 @@ class CookieJar:
                 new_list.append(c)
             i = i + 1
         self.cookies = new_list
+        self._rebuild_domain_index()
 
     def len(self: CookieJar) -> int:
         return len(self.cookies)
 
     def clear(self: CookieJar) -> None:
         self.cookies = []
+        self.by_domain = {}
 
     # Handles one or many Set-Cookie header values. Multiple values are expected separated by
     # "\n" (the Nox runtime's convention for repeated headers, see nox.http.multi).
@@ -371,50 +412,63 @@ class CookieJar:
             keep.append(c)
             i = i + 1
         self.cookies = keep
+        self._rebuild_domain_index()
 
     def to_cookie_header(self: CookieJar, target_url: str = "") -> str:
         if len(self.cookies) == 0:
             return ""
 
-        target_host: str = ""
-        target_path: str = "/"
-        target_scheme: str = "http"
+        now: int = self.now_s()
+        parts: list[str] = []
 
-        if len(target_url) > 0:
-            u: URL = nox.url.parse(target_url)
-            target_host = u.host
-            target_path = u.path
-            if len(target_path) == 0:
-                target_path = "/"
-            target_scheme = u.scheme
-
-        out: str = ""
-        i: int = 0
-        while i < len(self.cookies):
-            c: Cookie = self.cookies[i]
-            if c.is_expired(self.now_s()):
+        if len(target_url) == 0:
+            i: int = 0
+            while i < len(self.cookies):
+                c: Cookie = self.cookies[i]
+                if not c.is_expired(now):
+                    parts.append(c.name + "=" + c.value)
                 i = i + 1
-                continue
-            if len(target_url) > 0:
-                if not c.matches_domain(target_host):
-                    i = i + 1
-                    continue
-                if not c.matches_path(target_path):
-                    i = i + 1
-                    continue
-                if not c.matches_scheme(target_scheme):
-                    i = i + 1
-                    continue
+            return nox.strings.join(parts, "; ")
 
-            part: str = c.name + "=" + c.value
-            if len(out) == 0:
-                out = part
-            else:
-                out = out + "; " + part
-            i = i + 1
-        return out
+        u: URL = nox.url.parse(target_url)
+        host_low: str = nox.strings.lower(u.host)
+        target_path: str = u.path
+        if len(target_path) == 0:
+            target_path = "/"
+        target_scheme: str = u.scheme
+
+        # Query only domain suffix buckets matching host_low (plus global "" bucket if any)
+        cur_dom: str = host_low
+        while len(cur_dom) > 0:
+            if cur_dom in self.by_domain:
+                bucket: list[Cookie] = self.by_domain[cur_dom]
+                bi: int = 0
+                while bi < len(bucket):
+                    c2: Cookie = bucket[bi]
+                    if not c2.is_expired(now):
+                        if c2.matches_domain_lower(host_low) and c2.matches_path(target_path) and c2.matches_scheme(target_scheme):
+                            parts.append(c2.name + "=" + c2.value)
+                    bi = bi + 1
+            dot: int = nox.strings.index_of(cur_dom, ".")
+            if dot < 0:
+                break
+            cur_dom = cur_dom[dot + 1:]
+
+        if "" in self.by_domain:
+            empty_bucket: list[Cookie] = self.by_domain[""]
+            ei: int = 0
+            while ei < len(empty_bucket):
+                c3: Cookie = empty_bucket[ei]
+                if not c3.is_expired(now):
+                    if c3.matches_path(target_path) and c3.matches_scheme(target_scheme):
+                        parts.append(c3.name + "=" + c3.value)
+                ei = ei + 1
+
+        return nox.strings.join(parts, "; ")
 
     def apply_to_request(self: CookieJar, target_url: str, req_headers: Headers) -> None:
+        if len(self.cookies) == 0:
+            return
         if req_headers.has("Cookie"):
             return
         hdr: str = self.to_cookie_header(target_url)

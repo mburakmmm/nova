@@ -35,9 +35,11 @@ def sanitize_url(raw_url: str) -> str:
 
 def normalize_path(path: str) -> str:
     # RFC 3986 §5.2.4: Remove Dot Segments (./ and ../)
-    if len(path) == 0:
+    if len(path) == 0 or path == "/":
         return "/"
     is_absolute: bool = nox.strings.starts_with(path, "/")
+    if is_absolute and (not nox.strings.ends_with(path, "/")) and nox.strings.index_of(path, "//") < 0 and nox.strings.index_of(path, "/.") < 0:
+        return path
     parts: list[str] = nox.strings.split(path, "/")
     stack: list[str] = []
     i: int = 0
@@ -48,27 +50,16 @@ def normalize_path(path: str) -> str:
             continue
         if seg == "..":
             if len(stack) > 0:
-                new_stack: list[str] = []
-                j: int = 0
-                while j < len(stack) - 1:
-                    new_stack.append(stack[j])
-                    j = j + 1
-                stack = new_stack
+                _ = stack.pop()
         else:
             stack.append(seg)
         i = i + 1
 
-    out: str = ""
-    k: int = 0
-    while k < len(stack):
-        out = out + "/" + stack[k]
-        k = k + 1
-
-    if len(out) == 0:
+    if len(stack) == 0:
         if is_absolute:
             return "/"
         return ""
-    return out
+    return "/" + nox.strings.join(stack, "/")
 
 def _join_paths(base: str, path: str) -> str:
     if len(base) == 0:

@@ -82,29 +82,36 @@ class MultipartEncoder:
         return "multipart/form-data; boundary=" + self.boundary
 
     def build(self: MultipartEncoder) -> str:
-        out: str = ""
+        parts: list[str] = []
         crlf: str = "\r\n"
         b_prefix: str = "--" + self.boundary + crlf
 
         # 1. Format text fields
         for name in self.fields:
             val: str = self.fields[name]
-            part: str = b_prefix
-            part = part + "Content-Disposition: form-data; name=\"" + name + "\"" + crlf + crlf
-            part = part + val + crlf
-            out = out + part
+            parts.append(b_prefix)
+            parts.append("Content-Disposition: form-data; name=\"")
+            parts.append(name)
+            parts.append("\"" + crlf + crlf)
+            parts.append(val)
+            parts.append(crlf)
 
         # 2. Format file attachments
         f_idx: int = 0
         while f_idx < len(self.files):
             f: MultipartFile = self.files[f_idx]
-            part2: str = b_prefix
-            part2 = part2 + "Content-Disposition: form-data; name=\"" + f.field_name + "\"; filename=\"" + f.file_name + "\"" + crlf
-            part2 = part2 + "Content-Type: " + f.content_type + crlf + crlf
-            part2 = part2 + f.content + crlf
-            out = out + part2
+            parts.append(b_prefix)
+            parts.append("Content-Disposition: form-data; name=\"")
+            parts.append(f.field_name)
+            parts.append("\"; filename=\"")
+            parts.append(f.file_name)
+            parts.append("\"" + crlf + "Content-Type: ")
+            parts.append(f.content_type)
+            parts.append(crlf + crlf)
+            parts.append(f.content)
+            parts.append(crlf)
             f_idx = f_idx + 1
 
         # 3. Closing boundary
-        out = out + "--" + self.boundary + "--" + crlf
-        return out
+        parts.append("--" + self.boundary + "--" + crlf)
+        return nox.strings.join(parts, "")

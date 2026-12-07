@@ -5,6 +5,17 @@ All notable changes to **Nova** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-08
+
+### Performance — P0 + P1 Hot-Path Optimizations (Benchmarked on `noxc 2.2.194 --release`)
+- **Domain-Indexed `CookieJar` (`cookies.nox`)**: Added `by_domain` bucket lookup, pre-normalized `Cookie.domain_norm`, hoisted `now_s()` clock lookup, and `nox.strings.join(parts, "; ")` header formatting while keeping `CookieJar.cookies` synchronized (`6.3x` faster across 10 domains with 500 cookies; `1.51x` faster single-domain).
+- **Single-Pass `FallbackContentDecoder` (`codec.nox`)**: Removed redundant intermediate `bytes` / `list[int]` roundtrip on `gzip` and `deflate` decoding (`4.67x` faster `gzip`, `3.50x` faster `deflate` at 64 KiB).
+- **Linear Streaming Accumulation (`stream.nox`)**: Replaced O(N²) string concatenation in `StreamResponse.read_all()` and multi-chunk `read_line()` with chunk list buffering + `nox.strings.join()` (`26x` faster 128 KiB single-line reads).
+- **Fast `Headers.clone()`, `normalize_path()` & `MultipartEncoder.build()` (`headers.nox`, `url.nox`, `multipart.nox`)**:
+  - `Headers.clone()` copies pre-validated internal dicts directly without re-running RFC 7230 byte checks or lowercasing; `validate_header_entry()` uses `nox.strings.byte_len()`.
+  - `normalize_path()` fast-paths clean paths, uses `stack.pop()`, and joins segments with `nox.strings.join()`.
+  - `MultipartEncoder.build()` accumulates parts in a list and joins once cleanly.
+
 ## [0.9.0] - 2026-12-06
 
 ### Added & Upgraded — Nox v2.2.194 Parity (Builtin `bytes`, Portable `nox.zlib` & Facade `__all__`)

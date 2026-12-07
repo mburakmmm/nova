@@ -3,7 +3,7 @@
   "specVersion": "1.5",
   "version": 1,
   "metadata": {
-    "tools": {"components": [{"type": "application", "name": "noxc", "version": "2.2.194"}]},
+    "tools": {"components": [{"type": "application", "name": "noxc", "version": "2.2.195"}]},
     "component": {"type": "application", "bom-ref": "nova", "name": "nova", "properties": [{"name": "nox:native", "value": "false"}, {"name": "nox:bin", "value": "true"}]}
   },
   "components": [],

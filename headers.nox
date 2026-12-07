@@ -32,12 +32,12 @@ def _is_rfc_token_char(b: int) -> bool:
     return False
 
 def validate_header_entry(name: str, value: str) -> None:
-    if len(name) == 0:
+    n: int = nox.strings.byte_len(name)
+    if n == 0:
         raise InvalidHeaderError("Header name cannot be empty")
 
     # Validate header name token characters (rejects spaces, colons, slashes, control chars, CRLF)
     i: int = 0
-    n: int = len(name)
     while i < n:
         b: int = nox.strings.byte_at(name, i)
         if not _is_rfc_token_char(b):
@@ -46,7 +46,7 @@ def validate_header_entry(name: str, value: str) -> None:
 
     # Validate header value characters (rejects all control chars except HTAB 0x09, and DEL 0x7F per RFC 7230 §3.2)
     j: int = 0
-    m: int = len(value)
+    m: int = nox.strings.byte_len(value)
     while j < m:
         vb: int = nox.strings.byte_at(value, j)
         if (vb < 32 and vb != 9) or vb == 127:
@@ -127,13 +127,10 @@ class Headers:
 
     def clone(self: Headers) -> Headers:
         h: Headers = Headers()
+        # Entries in self are already lowercased and RFC 7230 validated.
         for low in self.entries:
-            orig_name: str = self.display_names[low]
-            val: str = self.entries[low]
-            if nox.strings.index_of(val, "\n") >= 0:
-                h.set_multi(orig_name, nox.strings.split(val, "\n"))
-            else:
-                h.set(orig_name, val)
+            h.entries[low] = self.entries[low]
+            h.display_names[low] = self.display_names[low]
         return h
 
 # Builds RESPONSE headers: a value containing "\n" is a multi-valued header (each part validated).
